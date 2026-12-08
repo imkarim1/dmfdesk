@@ -1,0 +1,18 @@
+name: DMFDesk build (wrapper)
+
+# Milestone 1: prove the pipeline with a stock build of the fork.
+# This calls RustDesk's own reusable build workflow, which builds every platform.
+# The Windows x64 job uploads an unsigned exe artifact BEFORE its signing step,
+# so the artifact exists even though the signing step fails here (we do not have
+# RustDesk's signing secrets and must not use them).
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    uses: ./.github/workflows/flutter-build.yml
+    with:
+      upload-artifact: true
+      upload-tag: "dmfdesk"
+      publish-update-metadata: false
