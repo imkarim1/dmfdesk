@@ -505,7 +505,14 @@ def update_license_file(app_name):
         license_content = f.read()
     license_content = license_content.replace("website rustdesk.com and other ", "")
     license_content = license_content.replace("RustDesk", app_name)
-    license_content = re.sub(r"Purslane(?: Tech Pte\.)? Ltd", app_name, license_content, flags=re.IGNORECASE)
+    # Keep the upstream copyright holder intact: AGPL-3.0 requires preserving notices.
+    # We add our own modification notice instead of replacing theirs.
+    license_content = (
+        app_name
+        + " is a modified version of RustDesk, changed by DMFDesk in 2026."
+        + " The original copyright and licence notices below are kept as required by AGPL-3.0.\\par\n"
+        + license_content
+    )
     with open(license_file, "w", encoding="utf-8") as f:
         f.write(license_content)
 
