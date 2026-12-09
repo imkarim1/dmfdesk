@@ -1,9 +1,12 @@
 name: Flutter Nightly Build
 
 on:
-  schedule:
-    # schedule build every night
-    - cron: "0 0 * * *"
+  # Nightly schedule disabled for DMFDesk: the branded build is started by hand
+  # so the release page never mixes branded and unbranded artifacts.
+  # Re-enable by uncommenting the schedule block below.
+  # schedule:
+  #   # schedule build every night
+  #   - cron: "0 0 * * *"
   workflow_dispatch:
 
 jobs:
