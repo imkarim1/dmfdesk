@@ -129,7 +129,6 @@ class _DmfHomePageState extends State<DmfHomePage> {
         final who = c.name.isNotEmpty
             ? c.name
             : (c.peerId.isNotEmpty ? c.peerId : 'جهاز');
-        final unattended = gFFI.serverModel.approveMode == 'password';
         return Container(
           margin: const EdgeInsets.only(bottom: 14),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -158,9 +157,7 @@ class _DmfHomePageState extends State<DmfHomePage> {
                           color: p.warnInk),
                     ),
                     Text(
-                      unattended
-                          ? '$who متصل بالجهاز دلوقتي، بكلمة المرور الثابتة'
-                          : '$who متصل بالجهاز دلوقتي',
+                      '$who متصل بالجهاز دلوقتي',
                       style: TextStyle(fontSize: 12, color: p.warnInk),
                     ),
                   ],
