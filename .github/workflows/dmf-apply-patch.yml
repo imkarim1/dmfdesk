@@ -3,6 +3,7 @@ name: DMFDesk apply patch (temporary)
 # Temporary helper. The change it applies lives in a file too large for the web
 # editor, so the patch is committed on this branch and applied here, once.
 # Delete this workflow and dmf/connection-approval-split.patch afterwards.
+# The commit message comes from a `# dmf-message:` line in the patch file.
 
 on:
   push:
@@ -29,9 +30,11 @@ jobs:
           git config user.name "dmfdesk-bot"
           git config user.email "dmfdesk-bot@users.noreply.github.com"
           if git apply --check dmf/connection-approval-split.patch; then
+            MESSAGE=$(sed -n '1s/^# dmf-message: //p' dmf/connection-approval-split.patch)
+            [ -n "$MESSAGE" ] || MESSAGE="dmfdesk: apply pending source patch"
             git apply --whitespace=nowarn dmf/connection-approval-split.patch
             git add -A
-            git commit -m "server: one-time password always needs the consent tap"
+            git commit -m "$MESSAGE"
             git push origin HEAD:dmf/interface-v2
           else
             echo "patch is already applied or does not apply; nothing to do"
