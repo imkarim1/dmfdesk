@@ -1,11 +1,16 @@
 name: DMFDesk apply patch (temporary)
 
 # Temporary helper. The change it applies lives in a file too large for the web
-# editor, so the patch is committed here and applied by this job. Delete this
-# workflow and dmf/connection-approval-split.patch once the change has landed.
+# editor, so the patch is committed on this branch and applied here, once.
+# Delete this workflow and dmf/connection-approval-split.patch afterwards.
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - dmf/interface-v2
+    paths:
+      - 'dmf/connection-approval-split.patch'
+      - '.github/workflows/dmf-apply-patch.yml'
 
 permissions:
   contents: write
@@ -23,7 +28,11 @@ jobs:
           set -euo pipefail
           git config user.name "dmfdesk-bot"
           git config user.email "dmfdesk-bot@users.noreply.github.com"
-          git apply --whitespace=nowarn dmf/connection-approval-split.patch
-          git add -A
-          git commit -m "server: one-time password always needs the consent tap"
-          git push origin HEAD:dmf/interface-v2
+          if git apply --check dmf/connection-approval-split.patch; then
+            git apply --whitespace=nowarn dmf/connection-approval-split.patch
+            git add -A
+            git commit -m "server: one-time password always needs the consent tap"
+            git push origin HEAD:dmf/interface-v2
+          else
+            echo "patch is already applied or does not apply; nothing to do"
+          fi
