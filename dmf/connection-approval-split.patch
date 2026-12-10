@@ -1,130 +1,167 @@
+# dmf-message: ui: fixed-password flag reaches the session strip, tests run in the artifact build
+diff --git a/.github/workflows/flutter-build.yml b/.github/workflows/flutter-build.yml
+index b81e46f..3fbc3eb 100644
+--- a/.github/workflows/flutter-build.yml
++++ b/.github/workflows/flutter-build.yml
+@@ -425,7 +425,9 @@ jobs:
+ 
+       - name: Run the Rust tests
+         # x86_64 only: the tests are the same code on arm64, and that runner is the slow one.
+-        if: ${{ !inputs.upload-artifact && matrix.job.arch == 'x86_64' }}
++        # DMFDesk: also run when the caller uploads an artifact, so the tests run in the
++        # build we actually ship (the wrapper calls this with upload-artifact: true).
++        if: ${{ matrix.job.arch == 'x86_64' }}
+         shell: bash
+         run: |
+           # The build's own features, so the tests see the code that ships.
+diff --git a/flutter/lib/desktop/pages/dmf_home_page.dart b/flutter/lib/desktop/pages/dmf_home_page.dart
+index fd363c5..6a5224c 100644
+--- a/flutter/lib/desktop/pages/dmf_home_page.dart
++++ b/flutter/lib/desktop/pages/dmf_home_page.dart
+@@ -129,7 +129,9 @@ class _DmfHomePageState extends State<DmfHomePage> {
+         final who = c.name.isNotEmpty
+             ? c.name
+             : (c.peerId.isNotEmpty ? c.peerId : 'جهاز');
+-        final unattended = gFFI.serverModel.approveMode == 'password';
++        // Only a session the fixed password actually let in is marked as unattended;
++        // a one-time password still goes through the tap, so it never shows this.
++        final unattended = c.dmfFixedPassword;
+         return Container(
+           margin: const EdgeInsets.only(bottom: 14),
+           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+diff --git a/flutter/lib/models/server_model.dart b/flutter/lib/models/server_model.dart
+index 3e99be9..303cce5 100644
+--- a/flutter/lib/models/server_model.dart
++++ b/flutter/lib/models/server_model.dart
+@@ -826,6 +826,8 @@ class Client {
+   bool privacyMode = false;
+   bool disconnected = false;
+   bool fromSwitch = false;
++  /// DMFDesk: true when the fixed password let this session in without a consent tap.
++  bool dmfFixedPassword = false;
+   bool inVoiceCall = false;
+   bool incomingVoiceCall = false;
+ 
+@@ -855,6 +857,7 @@ class Client {
+     privacyMode = json['privacy_mode'] ?? privacyMode;
+     disconnected = json['disconnected'];
+     fromSwitch = json['from_switch'];
++    dmfFixedPassword = json['dmf_fixed_password'] ?? false;
+     inVoiceCall = json['in_voice_call'];
+     incomingVoiceCall = json['incoming_voice_call'];
+   }
+@@ -880,6 +883,7 @@ class Client {
+     data['privacy_mode'] = privacyMode;
+     data['disconnected'] = disconnected;
+     data['from_switch'] = fromSwitch;
++    data['dmf_fixed_password'] = dmfFixedPassword;
+     data['in_voice_call'] = inVoiceCall;
+     data['incoming_voice_call'] = incomingVoiceCall;
+     return data;
+diff --git a/src/ipc.rs b/src/ipc.rs
+index 16e8590..0dcd940 100644
+--- a/src/ipc.rs
++++ b/src/ipc.rs
+@@ -369,6 +369,9 @@ pub enum Data {
+         block_input: bool,
+         privacy_mode: bool,
+         from_switch: bool,
++        // DMFDesk: true when the fixed (permanent) password authorized this session,
++        // so the UI can mark a session that started without the consent tap.
++        dmf_fixed_password: bool,
+     },
+     ChatMessage {
+         text: String,
 diff --git a/src/server/connection.rs b/src/server/connection.rs
-index d095d01..c21547a 100644
+index c21547a..53b6513 100644
 --- a/src/server/connection.rs
 +++ b/src/server/connection.rs
-@@ -216,6 +216,21 @@ lazy_static::lazy_static! {
- #[cfg(target_os = "windows")]
- const TERMINAL_OS_LOGIN_FAILED_MSG: &str = "Incorrect username or password.";
- 
-+/// DMFDesk: whether a connection that presented a correct password still needs the
-+/// consent tap on this device.
-+///
-+/// The one-time (temporary) password always does: it is the code the user reads out
-+/// to someone, so the tap is the point. The fixed (permanent) password connects
-+/// unattended, which is the only reason to turn it on.
-+fn dmf_needs_consent(approve_mode: ApproveMode, matched_temporary_password: bool) -> bool {
-+    match approve_mode {
-+        // Click mode asks for the tap on every connection, whatever password matched.
-+        ApproveMode::Click => true,
-+        // Password and Both let the fixed password through; the one-time one still waits.
-+        ApproveMode::Both | ApproveMode::Password => matched_temporary_password,
-+    }
-+}
-+
- fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-     if a.len() != b.len() {
-         return false;
-@@ -2762,7 +2777,9 @@ impl Connection<'_> {
-         state.failures = 0;
+@@ -412,6 +412,8 @@ pub struct Connection<'a> {
+     port_forward_address: String,
+     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
+     authorized: bool,
++    // DMFDesk: whether this session was let in by the fixed password, i.e. without the tap.
++    dmf_fixed_password: bool,
+     // The place among the unauthorized connections; given back at authorization.
+     unauthorized_id: Option<UnauthorizedID>,
+     require_2fa: Option<totp_rs::TOTP>,
+@@ -659,6 +661,7 @@ impl Connection<'_> {
+             port_forward_address: "".to_owned(),
+             tx_to_cm,
+             authorized: false,
++            dmf_fixed_password: false,
+             unauthorized_id: Some(unauthorized),
+             keyboard: Self::permission(keys::OPTION_ENABLE_KEYBOARD, &control_permissions),
+             clipboard: Self::permission(keys::OPTION_ENABLE_CLIPBOARD, &control_permissions),
+@@ -2534,6 +2537,7 @@ impl Connection<'_> {
+             block_input: self.block_input,
+             privacy_mode: self.privacy_mode,
+             from_switch: self.from_switch,
++            dmf_fixed_password: self.dmf_fixed_password,
+         });
      }
  
--    fn validate_password(&mut self, allow_permanent_password: bool) -> bool {
-+    // DMFDesk: returns Some(true) when the one-time password matched, Some(false) when the
-+    // fixed password matched, and None when neither did.
-+    fn validate_password(&mut self, allow_permanent_password: bool) -> Option<bool> {
-         if password::temporary_enabled() {
-             let password = password::temporary_password();
-             if self.validate_password_plain(&password) {
-@@ -2773,7 +2790,7 @@ impl Connection<'_> {
-                     Some(false),
-                 );
-                 self.check_update_temporary_password(true);
--                return true;
-+                return Some(true);
-             }
-         }
-         if password::permanent_enabled() || allow_permanent_password {
-@@ -2792,7 +2809,7 @@ impl Connection<'_> {
-                 {
-                     self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
-                     print_fallback();
--                    return true;
-+                    return Some(false);
-                 }
-             } else {
-                 let (hard, salt) = Config::get_preset_password_storage_and_salt();
-@@ -2801,11 +2818,11 @@ impl Connection<'_> {
-                 {
-                     self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
-                     print_fallback();
--                    return true;
-+                    return Some(false);
-                 }
-             }
-         }
--        false
-+        None
-     }
- 
-     fn is_recent_session(&mut self, tfa: bool) -> bool {
-@@ -3222,7 +3239,8 @@ impl Connection<'_> {
-                 if !res {
-                     return true;
-                 }
--                if !self.validate_password(allow_logon_screen_password) {
-+                let dmf_matched = self.validate_password(allow_logon_screen_password);
-+                if dmf_matched.is_none() {
-                     self.update_failure_with_scope(failure, false, 0, FailureScope::Default);
-                     self.check_update_temporary_password(false);
-                     self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_WRONG)
-@@ -3230,6 +3248,21 @@ impl Connection<'_> {
+@@ -3248,6 +3252,7 @@ impl Connection<'_> {
                      self.try_start_cm(lr.my_id, lr.my_name, false);
                  } else {
                      self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
-+                    // DMFDesk: a correct one-time password still needs the tap even when
-+                    // approve-mode is 'password' (which lets the fixed password in unattended).
-+                    if dmf_needs_consent(
-+                        password::approve_mode(),
-+                        dmf_matched == Some(true),
-+                    ) {
-+                        self.try_start_cm(lr.my_id, lr.my_name, false);
-+                        if hbb_common::get_version_number(&lr.version)
-+                            >= hbb_common::get_version_number("1.2.0")
-+                        {
-+                            self.send_login_error(crate::client::LOGIN_MSG_NO_PASSWORD_ACCESS)
-+                                .await;
-+                        }
-+                        return true;
-+                    }
-                     if !self.begin_trusted_device().await {
-                         return false;
-                     }
-@@ -8262,3 +8295,28 @@ mod test {
-         assert!(!replaced_by(&conn(3, remote, key(7, "other")), 2, &mine));
-     }
- }
-+
-+
-+#[cfg(test)]
-+mod dmf_approval_tests {
-+    use super::dmf_needs_consent;
-+    use hbb_common::password_security::ApproveMode;
-+
-+    #[test]
-+    fn one_time_password_always_needs_the_tap() {
-+        assert!(dmf_needs_consent(ApproveMode::Password, true));
-+        assert!(dmf_needs_consent(ApproveMode::Both, true));
-+        assert!(dmf_needs_consent(ApproveMode::Click, true));
-+    }
-+
-+    #[test]
-+    fn fixed_password_connects_unattended_in_password_mode() {
-+        assert!(!dmf_needs_consent(ApproveMode::Password, false));
-+        assert!(!dmf_needs_consent(ApproveMode::Both, false));
-+    }
-+
-+    #[test]
-+    fn click_mode_still_asks_for_the_fixed_password() {
-+        assert!(dmf_needs_consent(ApproveMode::Click, false));
-+    }
-+}
++                    self.dmf_fixed_password = dmf_matched == Some(false);
+                     // DMFDesk: a correct one-time password still needs the tap even when
+                     // approve-mode is 'password' (which lets the fixed password in unattended).
+                     if dmf_needs_consent(
+diff --git a/src/ui_cm_interface.rs b/src/ui_cm_interface.rs
+index 64e1370..84acdb6 100644
+--- a/src/ui_cm_interface.rs
++++ b/src/ui_cm_interface.rs
+@@ -147,6 +147,7 @@ pub struct Client {
+     pub block_input: bool,
+     pub privacy_mode: bool,
+     pub from_switch: bool,
++    pub dmf_fixed_password: bool,
+     pub in_voice_call: bool,
+     pub incoming_voice_call: bool,
+     #[serde(skip)]
+@@ -235,6 +236,7 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
+         block_input: bool,
+         privacy_mode: bool,
+         from_switch: bool,
++        dmf_fixed_password: bool,
+         #[cfg(not(any(target_os = "ios")))] tx: mpsc::UnboundedSender<Data>,
+     ) {
+         let client = Client {
+@@ -257,6 +259,7 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
+             block_input,
+             privacy_mode,
+             from_switch,
++            dmf_fixed_password,
+             #[cfg(not(any(target_os = "ios")))]
+             tx,
+             in_voice_call: false,
+@@ -554,9 +557,9 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
+                         }
+                         Ok(Some(data)) => {
+                             match data {
+-                                Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, privacy_mode, from_switch} => {
++                                Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, privacy_mode, from_switch, dmf_fixed_password} => {
+                                     log::debug!("conn_id: {}", id);
+-                                    self.cm.add_connection(id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, restart, recording, block_input, privacy_mode, from_switch, self.tx.clone());
++                                    self.cm.add_connection(id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, restart, recording, block_input, privacy_mode, from_switch, dmf_fixed_password, self.tx.clone());
+                                     self.conn_id = id;
+                                     #[cfg(target_os = "windows")]
+                                     {
+@@ -908,6 +911,7 @@ pub async fn start_listen<T: InvokeUiCM>(
+                 block_input,
+                 privacy_mode,
+                 from_switch,
++                dmf_fixed_password,
+                 ..
+             }) => {
+                 current_id = id;
+@@ -930,6 +934,7 @@ pub async fn start_listen<T: InvokeUiCM>(
+                     block_input,
+                     privacy_mode,
+                     from_switch,
++                    dmf_fixed_password,
+                     tx.clone(),
+                 );
+             }
