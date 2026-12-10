@@ -216,6 +216,21 @@ lazy_static::lazy_static! {
 #[cfg(target_os = "windows")]
 const TERMINAL_OS_LOGIN_FAILED_MSG: &str = "Incorrect username or password.";
 
+/// DMFDesk: whether a connection that presented a correct password still needs the
+/// consent tap on this device.
+///
+/// The one-time (temporary) password always does: it is the code the user reads out
+/// to someone, so the tap is the point. The fixed (permanent) password connects
+/// unattended, which is the only reason to turn it on.
+fn dmf_needs_consent(approve_mode: ApproveMode, matched_temporary_password: bool) -> bool {
+    match approve_mode {
+        // Click mode asks for the tap on every connection, whatever password matched.
+        ApproveMode::Click => true,
+        // Password and Both let the fixed password through; the one-time one still waits.
+        ApproveMode::Both | ApproveMode::Password => matched_temporary_password,
+    }
+}
+
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -2762,7 +2777,9 @@ impl Connection<'_> {
         state.failures = 0;
     }
 
-    fn validate_password(&mut self, allow_permanent_password: bool) -> bool {
+    // DMFDesk: returns Some(true) when the one-time password matched, Some(false) when the
+    // fixed password matched, and None when neither did.
+    fn validate_password(&mut self, allow_permanent_password: bool) -> Option<bool> {
         if password::temporary_enabled() {
             let password = password::temporary_password();
             if self.validate_password_plain(&password) {
@@ -2773,7 +2790,7 @@ impl Connection<'_> {
                     Some(false),
                 );
                 self.check_update_temporary_password(true);
-                return true;
+                return Some(true);
             }
         }
         if password::permanent_enabled() || allow_permanent_password {
@@ -2792,7 +2809,7 @@ impl Connection<'_> {
                 {
                     self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
                     print_fallback();
-                    return true;
+                    return Some(false);
                 }
             } else {
                 let (hard, salt) = Config::get_preset_password_storage_and_salt();
@@ -2801,11 +2818,11 @@ impl Connection<'_> {
                 {
                     self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
                     print_fallback();
-                    return true;
+                    return Some(false);
                 }
             }
         }
-        false
+        None
     }
 
     fn is_recent_session(&mut self, tfa: bool) -> bool {
@@ -3222,7 +3239,8 @@ impl Connection<'_> {
                 if !res {
                     return true;
                 }
-                if !self.validate_password(allow_logon_screen_password) {
+                let dmf_matched = self.validate_password(allow_logon_screen_password);
+                if dmf_matched.is_none() {
                     self.update_failure_with_scope(failure, false, 0, FailureScope::Default);
                     self.check_update_temporary_password(false);
                     self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_WRONG)
@@ -3230,6 +3248,21 @@ impl Connection<'_> {
                     self.try_start_cm(lr.my_id, lr.my_name, false);
                 } else {
                     self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
+                    // DMFDesk: a correct one-time password still needs the tap even when
+                    // approve-mode is 'password' (which lets the fixed password in unattended).
+                    if dmf_needs_consent(
+                        password::approve_mode(),
+                        dmf_matched == Some(true),
+                    ) {
+                        self.try_start_cm(lr.my_id, lr.my_name, false);
+                        if hbb_common::get_version_number(&lr.version)
+                            >= hbb_common::get_version_number("1.2.0")
+                        {
+                            self.send_login_error(crate::client::LOGIN_MSG_NO_PASSWORD_ACCESS)
+                                .await;
+                        }
+                        return true;
+                    }
                     if !self.begin_trusted_device().await {
                         return false;
                     }
@@ -8260,5 +8293,30 @@ mod test {
         // is all three fields, and either of those is someone else's screen to lock.
         assert!(!replaced_by(&conn(3, remote, key(8, "peer")), 2, &mine));
         assert!(!replaced_by(&conn(3, remote, key(7, "other")), 2, &mine));
+    }
+}
+
+
+#[cfg(test)]
+mod dmf_approval_tests {
+    use super::dmf_needs_consent;
+    use hbb_common::password_security::ApproveMode;
+
+    #[test]
+    fn one_time_password_always_needs_the_tap() {
+        assert!(dmf_needs_consent(ApproveMode::Password, true));
+        assert!(dmf_needs_consent(ApproveMode::Both, true));
+        assert!(dmf_needs_consent(ApproveMode::Click, true));
+    }
+
+    #[test]
+    fn fixed_password_connects_unattended_in_password_mode() {
+        assert!(!dmf_needs_consent(ApproveMode::Password, false));
+        assert!(!dmf_needs_consent(ApproveMode::Both, false));
+    }
+
+    #[test]
+    fn click_mode_still_asks_for_the_fixed_password() {
+        assert!(dmf_needs_consent(ApproveMode::Click, false));
     }
 }
