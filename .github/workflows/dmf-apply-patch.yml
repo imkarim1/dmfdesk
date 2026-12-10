@@ -15,6 +15,9 @@ on:
 
 permissions:
   contents: write
+  # Needed because the patch touches .github/workflows: without this the push is
+  # refused with "refusing to allow a GitHub App to create or update workflow".
+  workflows: write
 
 jobs:
   apply:
