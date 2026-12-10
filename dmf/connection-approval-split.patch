@@ -1,19 +1,4 @@
-# dmf-message: ui: fixed-password flag reaches the session strip, tests run in the artifact build
-diff --git a/.github/workflows/flutter-build.yml b/.github/workflows/flutter-build.yml
-index b81e46f..3fbc3eb 100644
---- a/.github/workflows/flutter-build.yml
-+++ b/.github/workflows/flutter-build.yml
-@@ -425,7 +425,9 @@ jobs:
- 
-       - name: Run the Rust tests
-         # x86_64 only: the tests are the same code on arm64, and that runner is the slow one.
--        if: ${{ !inputs.upload-artifact && matrix.job.arch == 'x86_64' }}
-+        # DMFDesk: also run when the caller uploads an artifact, so the tests run in the
-+        # build we actually ship (the wrapper calls this with upload-artifact: true).
-+        if: ${{ matrix.job.arch == 'x86_64' }}
-         shell: bash
-         run: |
-           # The build's own features, so the tests see the code that ships.
+# dmf-message: ui: fixed-password flag reaches the session strip
 diff --git a/flutter/lib/desktop/pages/dmf_home_page.dart b/flutter/lib/desktop/pages/dmf_home_page.dart
 index fd363c5..6a5224c 100644
 --- a/flutter/lib/desktop/pages/dmf_home_page.dart
