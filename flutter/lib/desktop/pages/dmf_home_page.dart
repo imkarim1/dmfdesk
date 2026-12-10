@@ -16,7 +16,7 @@ import '../../common/formatter/id_formatter.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
-import 'desktop_setting_page.dart';
+import 'dmf_settings_page.dart';
 
 class DmfHomePage extends StatefulWidget {
   const DmfHomePage({Key? key}) : super(key: key);
@@ -106,11 +106,9 @@ class _DmfHomePageState extends State<DmfHomePage> {
           p: p,
           icon: Icons.settings_outlined,
           tooltip: translate('Settings'),
-          onTap: () {
-            if (DesktopSettingPage.tabKeys.isNotEmpty) {
-              DesktopSettingPage.switch2page(SettingsTabKey.safety);
-            }
-          },
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const DmfSettingsPage()),
+          ),
         ),
       ],
     );
