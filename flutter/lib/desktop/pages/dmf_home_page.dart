@@ -58,6 +58,7 @@ class _DmfHomePageState extends State<DmfHomePage> {
                 children: [
                   _topBar(p),
                   const SizedBox(height: 16),
+                  _sessionBanner(p),
                   _tabs(p),
                   const SizedBox(height: 14),
                   if (_tab == 0) ..._homeBody(p) else _history(p),
@@ -111,6 +112,77 @@ class _DmfHomePageState extends State<DmfHomePage> {
           ),
         ),
       ],
+    );
+  }
+
+
+  /// شريط كهرماني بيظهر طول ما فيه جلسة داخلة على الجهاز ده.
+  Widget _sessionBanner(DmfPalette p) {
+    return AnimatedBuilder(
+      animation: gFFI.serverModel,
+      builder: (context, _) {
+        final active = gFFI.serverModel.clients
+            .where((c) => c.authorized && !c.isFileTransfer && !c.disconnected)
+            .toList();
+        if (active.isEmpty) return const SizedBox.shrink();
+        final c = active.first;
+        final who = c.name.isNotEmpty
+            ? c.name
+            : (c.peerId.isNotEmpty ? c.peerId : 'جهاز');
+        final unattended = gFFI.serverModel.approveMode == 'password';
+        return Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: p.warnBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.warn, width: 1),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: p.warn, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'جلسة شغالة',
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: p.warnInk),
+                    ),
+                    Text(
+                      unattended
+                          ? '$who متصل بالجهاز دلوقتي، بكلمة المرور الثابتة'
+                          : '$who متصل بالجهاز دلوقتي',
+                      style: TextStyle(fontSize: 12, color: p.warnInk),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () => bind.cmCloseConnection(connId: c.id),
+                style: TextButton.styleFrom(
+                  foregroundColor: p.danger,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('إنهاء الجلسة',
+                    style:
+                        TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
