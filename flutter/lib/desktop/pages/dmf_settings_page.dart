@@ -462,14 +462,20 @@ class _DmfPasswordDialogState extends State<_DmfPasswordDialog> {
       _error = '';
     });
     final ok = await bind.mainSetPermanentPasswordWithResult(password: pass);
+    // The setter can return false even when the password was stored: on Windows
+    // the local sync after the service accepts the write can fail, and a missed
+    // acknowledgement looks the same. Trust the stored state over the flag.
+    final nowSet =
+        (await bind.mainGetCommon(key: "permanent-password-set")) == "true";
     if (!mounted) return;
-    if (!ok) {
+    if (!ok && !nowSet) {
       setState(() {
         _busy = false;
         _error = 'مقدرتش أحفظ الكلمة، جرّب تاني.';
       });
       return;
     }
+    if (!ok && nowSet) showToast('الكلمة اتحفظت');
     widget.onSaved();
     widget.onClose();
   }
