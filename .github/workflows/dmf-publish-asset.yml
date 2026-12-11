@@ -1,0 +1,51 @@
+name: DMFDesk publish asset
+
+# Takes the unsigned Windows exe from a build run's artifact and adds it to the
+# nightly release under a new filename, so it can be downloaded without a GitHub
+# login and without overwriting the existing DMFDesk-1.5.5-x86_64.exe.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: Build run to take the artifact from
+        default: "48676976406"
+      asset-name:
+        description: Filename to publish on the release
+        default: "DMFDesk-1.5.5-2f2b436-x86_64.exe"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Download the Windows artifact from the build run
+        uses: actions/download-artifact@v4
+        with:
+          name: rustdesk-unsigned-windows-x86_64
+          run-id: ${{ inputs.run-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dl
+
+      - name: Show the exe and print its SHA256
+        run: |
+          set -euo pipefail
+          find dl -type f | head -20
+          EXE=$(find dl -name 'rustdesk.exe' -type f | head -1)
+          echo "exe=$EXE"
+          ls -l "$EXE"
+          sha256sum "$EXE" | tee hash.txt
+          echo "size_bytes=$(stat -c %s "$EXE")"
+
+      - name: Upload it to the nightly release
+        run: |
+          set -euo pipefail
+          EXE=$(find dl -name 'rustdesk.exe' -type f | head -1)
+          cp "$EXE" "dl/${{ inputs.asset-name }}"
+          gh release upload nightly "dl/${{ inputs.asset-name }}" --repo "$GITHUB_REPOSITORY"
+          gh release view nightly --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name=="'"${{ inputs.asset-name }}"'") | {name, size, url}'
