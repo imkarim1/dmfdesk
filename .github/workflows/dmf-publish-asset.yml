@@ -24,13 +24,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ASSET_NAME: "DMFDesk-1.5.5-2f2b436-x86_64.zip"
+      ASSET_NAME: "DMFDesk-1.5.5-0893a50-x86_64.zip"
     steps:
       - name: Download the Windows artifact from the build run
         uses: actions/download-artifact@v4
         with:
           name: rustdesk-unsigned-windows-x86_64
-          run-id: 48676976406
+          run-id: 48755448820
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: dl
 
