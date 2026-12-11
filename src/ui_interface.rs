@@ -691,13 +691,18 @@ pub fn is_local_permanent_password_set() -> bool {
 }
 
 pub fn set_permanent_password_with_result(password: String) -> bool {
+    // DMFDesk: say why in the log, so a bare false from the UI is not all we have.
     if config::Config::is_disable_change_permanent_password() {
+        log::warn!("DMFDesk: permanent password not changed, changing it is disabled by option");
         return false;
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         return match crate::trusted_devices::config::set_password(&password) {
-            Ok(updated) => updated,
+            Ok(updated) => {
+                log::info!("DMFDesk: permanent password change applied={updated}");
+                updated
+            }
             Err(error) => {
                 log::error!("Password change rejected: {error}");
                 false
@@ -707,9 +712,22 @@ pub fn set_permanent_password_with_result(password: String) -> bool {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         match crate::ipc::set_permanent_password_with_ack(password) {
-            Ok(ok) => ok,
+            Ok(ok) => {
+                if ok {
+                    log::info!("DMFDesk: permanent password set, the service accepted it");
+                } else {
+                    log::warn!(
+                        "DMFDesk: permanent password not acknowledged by the service; it now reads as set={}",
+                        is_permanent_password_set()
+                    );
+                }
+                ok
+            }
             Err(err) => {
-                log::warn!("Failed to set permanent password via IPC: {err}");
+                log::warn!(
+                    "Failed to set permanent password via IPC: {err}; it now reads as set={}",
+                    is_permanent_password_set()
+                );
                 false
             }
         }
@@ -1798,4 +1816,4 @@ mod tests {
         );
         assert_eq!(validate_windows_service_video_save_directory("  "), None);
     }
-}
+        }
