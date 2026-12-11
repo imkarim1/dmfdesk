@@ -28,6 +28,7 @@ class DmfSettingsPage extends StatefulWidget {
 class _DmfSettingsPageState extends State<DmfSettingsPage> {
   bool _permPasswordSet = false;
   bool _fixedOn = false;
+  bool _daemonUp = true;
   String _approveMode = '';
   bool _loading = true;
 
@@ -42,10 +43,13 @@ class _DmfSettingsPageState extends State<DmfSettingsPage> {
         (await bind.mainGetCommon(key: "permanent-password-set")) == "true";
     final method = await bind.mainGetOption(key: kOptionVerificationMethod);
     final approve = await bind.mainGetOption(key: kOptionApproveMode);
+    final daemonUp =
+        bind.mainIsInstalled() && bind.mainIsInstalledDaemon(prompt: false);
     if (!mounted) return;
     setState(() {
       _permPasswordSet = set;
       _approveMode = approve;
+      _daemonUp = daemonUp;
       // Never show the fixed password as on unless one is actually set: the
       // default verification method is 'both passwords' even with no password.
       _fixedOn = set &&
@@ -150,6 +154,10 @@ class _DmfSettingsPageState extends State<DmfSettingsPage> {
                       ),
                     )
                   else ...[
+                    if (!_daemonUp) ...[
+                      _serviceLine(p),
+                      const SizedBox(height: 12),
+                    ],
                     if (_needsRepair) ...[
                       _repairCard(p),
                       const SizedBox(height: 12),
@@ -345,6 +353,64 @@ class _DmfSettingsPageState extends State<DmfSettingsPage> {
     );
   }
 
+  Widget _serviceLine(DmfPalette p) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.warnBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.warn, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.power_settings_new_rounded,
+                  size: 17, color: p.warnInk),
+              const SizedBox(width: 8),
+              Text('الخدمة مش شغالة',
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.warnInk)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'من غير الخدمة مفيش حاجة تقدر تحفظ كلمة المرور. سطّبها من الزرار ده.',
+            style: TextStyle(fontSize: 12.5, height: 1.8, color: p.warnInk),
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () {
+                if (bind.mainIsInstalled()) {
+                  bind.mainIsInstalledDaemon(prompt: true);
+                } else {
+                  bind.mainGotoInstall();
+                }
+                _load();
+              },
+              style: TextButton.styleFrom(
+                backgroundColor: p.warn,
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text('سطّب',
+                  style:
+                      TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _repairCard(DmfPalette p) {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -469,9 +535,13 @@ class _DmfPasswordDialogState extends State<_DmfPasswordDialog> {
         (await bind.mainGetCommon(key: "permanent-password-set")) == "true";
     if (!mounted) return;
     if (!ok && !nowSet) {
+      final daemonUp =
+          bind.mainIsInstalled() && bind.mainIsInstalledDaemon(prompt: false);
       setState(() {
         _busy = false;
-        _error = 'مقدرتش أحفظ الكلمة، جرّب تاني.';
+        _error = daemonUp
+            ? 'مقدرتش أحفظ الكلمة، جرّب تاني.'
+            : 'الخدمة مش شغالة، ومفيش حاجة تقدر تحفظ الكلمة من غيرها. سطّب البرنامج من الشاشة الرئيسية الأول.';
       });
       return;
     }
