@@ -35,6 +35,32 @@ class _DmfHomePageState extends State<DmfHomePage> {
   bool _helping = false;
 
   @override
+  void initState() {
+    super.initState();
+    // The card reads the one-time password once at startup, before the service
+    // has published it, so re-read it here and keep trying while it comes up.
+    _refreshPassword();
+  }
+
+  /// Re-reads the ID and the one-time password from the server.
+  Future<void> _refreshPassword() async {
+    for (var i = 0; i < 5; i++) {
+      await gFFI.serverModel.updatePasswordModel();
+      final pwd = gFFI.serverModel.serverPasswd.text;
+      if (pwd.isNotEmpty && pwd != translate('Generating ...')) break;
+      await Future.delayed(const Duration(seconds: 1));
+    }
+  }
+
+  Future<void> _openSettings() async {
+    final nav = Navigator.of(context);
+    await nav.push(
+      MaterialPageRoute(builder: (_) => const DmfSettingsPage()),
+    );
+    await _refreshPassword();
+  }
+
+  @override
   void dispose() {
     _connectCtrl.dispose();
     super.dispose();
@@ -107,9 +133,9 @@ class _DmfHomePageState extends State<DmfHomePage> {
           p: p,
           icon: Icons.settings_outlined,
           tooltip: translate('Settings'),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const DmfSettingsPage()),
-          ),
+          onTap: () {
+            _openSettings();
+          },
         ),
       ],
     );
@@ -402,7 +428,10 @@ class _DmfHomePageState extends State<DmfHomePage> {
                       icon: Icons.refresh_rounded,
                       tooltip: translate('Refresh Password'),
                       soft: true,
-                      onTap: () => bind.mainUpdateTemporaryPassword(),
+                      onTap: () async {
+                        await bind.mainUpdateTemporaryPassword();
+                        await gFFI.serverModel.updatePasswordModel();
+                      },
                     ),
                 ],
               ),
