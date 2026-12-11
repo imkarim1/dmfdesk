@@ -89,12 +89,108 @@ class _DmfSettingsPageState extends State<DmfSettingsPage> {
   }
 
   void _askPassword() {
+    final pwd = TextEditingController();
+    final confirm = TextEditingController();
+    var error = '';
+    var busy = false;
     gFFI.dialogManager.show((setState, close, context) {
-      return _DmfPasswordDialog(
-        onClose: close,
-        onSaved: () {
-          _apply(true);
-        },
+      final p = DmfPalette.of(context);
+      Future<void> submit() async {
+        if (busy) return;
+        final pass = pwd.text.trim();
+        final problem = _dmfPasswordProblem(pass);
+        if (problem != null) {
+          setState(() => error = problem);
+          return;
+        }
+        if (confirm.text.trim() != pass) {
+          setState(() => error = 'التأكيد مش زي الكلمة.');
+          return;
+        }
+        setState(() {
+          busy = true;
+          error = '';
+        });
+        final ok = await bind.mainSetPermanentPasswordWithResult(password: pass);
+        // The setter can return false even when the password was stored: on
+        // Windows the local sync after the service accepts the write can fail,
+        // and a missed acknowledgement looks the same. Trust the stored state.
+        final nowSet =
+            (await bind.mainGetCommon(key: "permanent-password-set")) ==
+                "true";
+        if (!ok && !nowSet) {
+          final daemonUp = bind.mainIsInstalled() &&
+              bind.mainIsInstalledDaemon(prompt: false);
+          setState(() {
+            busy = false;
+            error = daemonUp
+                ? 'مقدرتش أحفظ الكلمة، جرّب تاني.'
+                : 'الخدمة مش شغالة، ومفيش حاجة تقدر تحفظ الكلمة من غيرها. سطّب البرنامج من الشاشة الرئيسية الأول.';
+          });
+          return;
+        }
+        if (!ok && nowSet) showToast('الكلمة اتحفظت');
+        _apply(true);
+        close();
+      }
+
+      return CustomAlertDialog(
+        title: Text('كلمة المرور الثابتة',
+            style: TextStyle(
+                fontSize: 16, fontWeight: FontWeight.w700, color: p.ink)),
+        content: Directionality(
+          textDirection: TextDirection.rtl,
+          child: SizedBox(
+            width: 420,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '8 حروف على الأقل، وفيها حرف كبير وحرف صغير ورقم.',
+                  style: TextStyle(fontSize: 12.5, height: 1.7, color: p.muted),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pwd,
+                  autofocus: true,
+                  obscureText: true,
+                  maxLength: bind.mainMaxEncryptLen(),
+                  decoration: const InputDecoration(
+                    labelText: 'الكلمة',
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confirm,
+                  obscureText: true,
+                  maxLength: bind.mainMaxEncryptLen(),
+                  decoration: const InputDecoration(
+                    labelText: 'تأكيد الكلمة',
+                    counterText: '',
+                  ),
+                ),
+                if (error.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    error,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.danger),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          dialogButton('إلغاء', onPressed: close, isOutline: true),
+          dialogButton('حفظ', onPressed: busy ? null : submit),
+        ],
+        onSubmit: busy ? null : submit,
+        onCancel: close,
       );
     });
   }
@@ -478,138 +574,13 @@ class _DmfSettingsPageState extends State<DmfSettingsPage> {
   }
 }
 
-/// Sets the fixed password. Arabic, and the rules are on screen before typing,
-/// because the stock dialog states them only after the password is rejected.
-class _DmfPasswordDialog extends StatefulWidget {
-  const _DmfPasswordDialog({required this.onClose, required this.onSaved});
 
-  final VoidCallback onClose;
-  final VoidCallback onSaved;
-
-  @override
-  State<_DmfPasswordDialog> createState() => _DmfPasswordDialogState();
-}
-
-class _DmfPasswordDialogState extends State<_DmfPasswordDialog> {
-  final _pwd = TextEditingController();
-  final _confirm = TextEditingController();
-  String _error = '';
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _pwd.dispose();
-    _confirm.dispose();
-    super.dispose();
-  }
-
-  String? _ruleProblem(String v) {
-    if (v.length < 8) return 'لازم 8 حروف على الأقل.';
-    if (!v.contains(RegExp(r'[A-Z]'))) return 'لازم فيها حرف كبير، زي A.';
-    if (!v.contains(RegExp(r'[a-z]'))) return 'لازم فيها حرف صغير، زي a.';
-    if (!v.contains(RegExp(r'[0-9]'))) return 'لازم فيها رقم، زي 1.';
-    return null;
-  }
-
-  Future<void> _submit() async {
-    if (_busy) return;
-    final pass = _pwd.text.trim();
-    final problem = _ruleProblem(pass);
-    if (problem != null) {
-      setState(() => _error = problem);
-      return;
-    }
-    if (_confirm.text.trim() != pass) {
-      setState(() => _error = 'التأكيد مش زي الكلمة.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = '';
-    });
-    final ok = await bind.mainSetPermanentPasswordWithResult(password: pass);
-    // The setter can return false even when the password was stored: on Windows
-    // the local sync after the service accepts the write can fail, and a missed
-    // acknowledgement looks the same. Trust the stored state over the flag.
-    final nowSet =
-        (await bind.mainGetCommon(key: "permanent-password-set")) == "true";
-    if (!mounted) return;
-    if (!ok && !nowSet) {
-      final daemonUp =
-          bind.mainIsInstalled() && bind.mainIsInstalledDaemon(prompt: false);
-      setState(() {
-        _busy = false;
-        _error = daemonUp
-            ? 'مقدرتش أحفظ الكلمة، جرّب تاني.'
-            : 'الخدمة مش شغالة، ومفيش حاجة تقدر تحفظ الكلمة من غيرها. سطّب البرنامج من الشاشة الرئيسية الأول.';
-      });
-      return;
-    }
-    if (!ok && nowSet) showToast('الكلمة اتحفظت');
-    widget.onSaved();
-    widget.onClose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = DmfPalette.of(context);
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: CustomAlertDialog(
-        title: Text('كلمة المرور الثابتة',
-            style: TextStyle(
-                fontSize: 16, fontWeight: FontWeight.w700, color: p.ink)),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '8 حروف على الأقل، وفيها حرف كبير وحرف صغير ورقم.',
-                style: TextStyle(fontSize: 12.5, height: 1.7, color: p.muted),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _pwd,
-                autofocus: true,
-                obscureText: true,
-                maxLength: bind.mainMaxEncryptLen(),
-                decoration: const InputDecoration(
-                  labelText: 'الكلمة',
-                  counterText: '',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _confirm,
-                obscureText: true,
-                maxLength: bind.mainMaxEncryptLen(),
-                decoration: const InputDecoration(
-                  labelText: 'تأكيد الكلمة',
-                  counterText: '',
-                ),
-              ),
-              if (_error.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  _error,
-                  style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: p.danger),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          dialogButton('إلغاء', onPressed: widget.onClose, isOutline: true),
-          dialogButton('حفظ', onPressed: _busy ? null : _submit),
-        ],
-        onSubmit: _busy ? null : _submit,
-        onCancel: widget.onClose,
-      ),
-    );
-  }
+/// The rules the fixed password has to satisfy. The dialog shows them before
+/// typing, because the stock dialog states them only after a rejection.
+String? _dmfPasswordProblem(String v) {
+  if (v.length < 8) return 'لازم 8 حروف على الأقل.';
+  if (!v.contains(RegExp(r'[A-Z]'))) return 'لازم فيها حرف كبير، زي A.';
+  if (!v.contains(RegExp(r'[a-z]'))) return 'لازم فيها حرف صغير، زي a.';
+  if (!v.contains(RegExp(r'[0-9]'))) return 'لازم فيها رقم، زي 1.';
+  return null;
 }
