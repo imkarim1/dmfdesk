@@ -84,6 +84,7 @@ class _DmfHomePageState extends State<DmfHomePage> {
                 children: [
                   _topBar(p),
                   const SizedBox(height: 16),
+                  _serviceCard(p),
                   _sessionBanner(p),
                   _tabs(p),
                   const SizedBox(height: 14),
@@ -141,6 +142,74 @@ class _DmfHomePageState extends State<DmfHomePage> {
     );
   }
 
+
+  /// Windows needs the background service for any password to work: without it
+  /// the one-time password never reaches the window and a fixed password can
+  /// not be saved at all. Say that in Arabic and offer the install.
+  Widget _serviceCard(DmfPalette p) {
+    if (!isWindows || bind.isDisableInstallation()) return const SizedBox.shrink();
+    final installed = bind.mainIsInstalled();
+    if (installed && bind.mainIsInstalledDaemon(prompt: false)) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.warnBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.warn, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.power_settings_new_rounded,
+                  size: 17, color: p.warnInk),
+              const SizedBox(width: 8),
+              Text(installed ? 'الخدمة مش شغالة' : 'DMFDesk مش متسطّب',
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.warnInk)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            installed
+                ? 'من غير الخدمة الجهاز مش بيقدر يستقبل اتصال، والكلمة المؤقتة مش بتظهر. شغّلها من الزرار ده.'
+                : 'انت بتشغّل البرنامج من الفولدر على طول. لازم يتسطّب الأول عشان الخدمة تشتغل، وبعدها الكلمة المؤقتة بتظهر وتقدر تحط كلمة ثابتة.',
+            style: TextStyle(fontSize: 12.5, height: 1.8, color: p.warnInk),
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () {
+                if (installed) {
+                  bind.mainIsInstalledDaemon(prompt: true);
+                } else {
+                  bind.mainGotoInstall();
+                }
+              },
+              style: TextButton.styleFrom(
+                backgroundColor: p.warn,
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text('سطّب',
+                  style:
+                      TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// شريط كهرماني بيظهر طول ما فيه جلسة داخلة على الجهاز ده.
   Widget _sessionBanner(DmfPalette p) {
