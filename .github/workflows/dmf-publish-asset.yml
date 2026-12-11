@@ -1,10 +1,12 @@
 name: DMFDesk publish asset
 
-# Takes the unsigned Windows exe from a build run's artifact and adds it to the
+# Takes the unsigned Windows build from a build run's artifact and adds it to the
 # nightly release under a new filename, so it can be downloaded without a GitHub
 # login and without overwriting the existing DMFDesk-1.5.5-x86_64.exe.
-# Runs on a push to dmf/publish-asset.trigger, because a workflow that exists only
-# on a non-default branch cannot be started from the Actions page.
+# The artifact is the unpacked build (DMFDesk.exe plus its DLLs and data folder),
+# so it is published as a zip. Runs on a push to dmf/publish-asset.trigger,
+# because a workflow that exists only on a non-default branch cannot be started
+# from the Actions page.
 
 on:
   push:
@@ -22,8 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RUN_ID: "48676976406"
-      ASSET_NAME: "DMFDesk-1.5.5-2f2b436-x86_64.exe"
+      ASSET_NAME: "DMFDesk-1.5.5-2f2b436-x86_64.zip"
     steps:
       - name: Download the Windows artifact from the build run
         uses: actions/download-artifact@v4
@@ -33,20 +34,19 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: dl
 
-      - name: Show the exe and print its SHA256
+      - name: Print the exe hash and pack the folder
         run: |
           set -euo pipefail
-          find dl -type f | head -20
-          EXE=$(find dl -name 'rustdesk.exe' -type f | head -1)
+          EXE=$(find dl -maxdepth 2 -name '*.exe' -type f | head -1)
           echo "exe=$EXE"
           ls -l "$EXE"
-          echo "size_bytes=$(stat -c %s "$EXE")"
+          echo "exe_size_bytes=$(stat -c %s "$EXE")"
           sha256sum "$EXE"
+          cd dl && zip -q -r "../$ASSET_NAME" . && cd ..
+          ls -l "$ASSET_NAME"
 
       - name: Upload it to the nightly release
         run: |
           set -euo pipefail
-          EXE=$(find dl -name 'rustdesk.exe' -type f | head -1)
-          cp "$EXE" "dl/$ASSET_NAME"
-          gh release upload nightly "dl/$ASSET_NAME" --repo "$GITHUB_REPOSITORY"
+          gh release upload nightly "$ASSET_NAME" --repo "$GITHUB_REPOSITORY"
           gh release view nightly --repo "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name==\"$ASSET_NAME\") | {name, size, url}"
