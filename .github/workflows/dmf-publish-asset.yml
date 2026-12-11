@@ -3,16 +3,15 @@ name: DMFDesk publish asset
 # Takes the unsigned Windows exe from a build run's artifact and adds it to the
 # nightly release under a new filename, so it can be downloaded without a GitHub
 # login and without overwriting the existing DMFDesk-1.5.5-x86_64.exe.
+# Runs on a push to dmf/publish-asset.trigger, because a workflow that exists only
+# on a non-default branch cannot be started from the Actions page.
 
 on:
-  workflow_dispatch:
-    inputs:
-      run-id:
-        description: Build run to take the artifact from
-        default: "48676976406"
-      asset-name:
-        description: Filename to publish on the release
-        default: "DMFDesk-1.5.5-2f2b436-x86_64.exe"
+  push:
+    branches:
+      - dmf/interface-v2
+    paths:
+      - 'dmf/publish-asset.trigger'
 
 permissions:
   contents: write
@@ -23,12 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RUN_ID: "48676976406"
+      ASSET_NAME: "DMFDesk-1.5.5-2f2b436-x86_64.exe"
     steps:
       - name: Download the Windows artifact from the build run
         uses: actions/download-artifact@v4
         with:
           name: rustdesk-unsigned-windows-x86_64
-          run-id: ${{ inputs.run-id }}
+          run-id: 48676976406
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: dl
 
@@ -39,13 +40,13 @@ jobs:
           EXE=$(find dl -name 'rustdesk.exe' -type f | head -1)
           echo "exe=$EXE"
           ls -l "$EXE"
-          sha256sum "$EXE" | tee hash.txt
           echo "size_bytes=$(stat -c %s "$EXE")"
+          sha256sum "$EXE"
 
       - name: Upload it to the nightly release
         run: |
           set -euo pipefail
           EXE=$(find dl -name 'rustdesk.exe' -type f | head -1)
-          cp "$EXE" "dl/${{ inputs.asset-name }}"
-          gh release upload nightly "dl/${{ inputs.asset-name }}" --repo "$GITHUB_REPOSITORY"
-          gh release view nightly --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name=="'"${{ inputs.asset-name }}"'") | {name, size, url}'
+          cp "$EXE" "dl/$ASSET_NAME"
+          gh release upload nightly "dl/$ASSET_NAME" --repo "$GITHUB_REPOSITORY"
+          gh release view nightly --repo "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name==\"$ASSET_NAME\") | {name, size, url}"
