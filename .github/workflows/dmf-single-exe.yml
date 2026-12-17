@@ -31,6 +31,10 @@ jobs:
       ASSET_NAME: DMFDesk-1.5.5-0893a50-x86_64-one-file.exe
     steps:
       - uses: actions/checkout@v4
+        with:
+          # libs/hbb_common and the other libs are submodules; without them the
+          # packer crate cannot resolve its workspace.
+          submodules: recursive
 
       - name: Download the built app folder
         uses: actions/download-artifact@v4
