@@ -1,0 +1,106 @@
+name: DMFDesk single exe
+
+# Packs the built Windows app folder into ONE self-extracting exe with RustDesk's
+# own portable packer (libs/portable), starts it on a Windows runner to prove the
+# window appears, and only then publishes it to the nightly release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Build run id that produced rustdesk-unsigned-windows-x86_64"
+        required: true
+        default: "48755448820"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  single-exe:
+    runs-on: windows-2022
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ASSET_NAME: DMFDesk-1.5.5-0893a50-x86_64-one-file.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the built app folder
+        uses: actions/download-artifact@v4
+        with:
+          name: rustdesk-unsigned-windows-x86_64
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: rustdesk
+
+      - name: Show what was downloaded
+        shell: pwsh
+        run: |
+          Get-ChildItem rustdesk | Select-Object -First 25 Name,Length | Format-Table -AutoSize
+          if (-not (Test-Path "rustdesk/DMFDesk.exe")) { throw "DMFDesk.exe missing in the artifact" }
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Pack the folder into one exe
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet brotli
+          sed -i '/dpiAware/d' res/manifest.xml
+          pushd libs/portable
+          python generate.py -f ../../rustdesk -o . -e ../../rustdesk/DMFDesk.exe
+          popd
+          mkdir -p out
+          cp libs/portable/target/release/rustdesk-portable-packer.exe "out/$ASSET_NAME"
+          ls -l out
+
+      - name: Start it and prove the window shows
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "out/$env:ASSET_NAME"
+          Write-Host "size: $((Get-Item $exe).Length) bytes"
+          Start-Process -FilePath $exe | Out-Null
+          $win = $null
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 5
+            $win = Get-Process -Name DMFDesk -ErrorAction SilentlyContinue |
+              Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+            if ($win) { break }
+          }
+          if (-not $win) {
+            Get-Process -Name DMFDesk -ErrorAction SilentlyContinue | Format-List Id,ProcessName,MainWindowHandle
+            throw "DMFDesk never opened a window"
+          }
+          Write-Host "window title: $($win.MainWindowTitle) pid: $($win.Id)"
+          Start-Sleep -Seconds 5
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\window.png")
+          Get-Process -Name DMFDesk -ErrorAction SilentlyContinue |
+            Select-Object Id,ProcessName,MainWindowTitle | Format-List
+
+      - name: Defender state
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled,AntivirusEnabled,AMRunningMode | Format-List
+          Get-MpThreatDetection | Select-Object -First 5 ThreatID,Resources | Format-List
+
+      - name: Upload the single exe and the screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmfdesk-single-exe
+          path: |
+            out/${{ env.ASSET_NAME }}
+            window.png
+
+      - name: Publish to the nightly release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload nightly "out/$ASSET_NAME" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view nightly --repo "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name==\"$ASSET_NAME\") | {name, size, url}"
