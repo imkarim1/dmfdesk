@@ -70,10 +70,12 @@ jobs:
           printf 'timestamp = %s000\n' "$(date +%s)" > app_metadata.toml
           echo "---- cargo build ----"
           cargo build --locked --release 2>&1 | tail -30
-          test -f target/release/rustdesk-portable-packer.exe
           popd
+          # The crate is part of the repo workspace, so cargo writes to the
+          # repository target directory, not libs/portable/target.
+          test -f target/release/rustdesk-portable-packer.exe
           mkdir -p out
-          cp libs/portable/target/release/rustdesk-portable-packer.exe "out/$ASSET_NAME"
+          cp target/release/rustdesk-portable-packer.exe "out/$ASSET_NAME"
           ls -l out
 
       - name: Start it and prove the window shows
