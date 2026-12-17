@@ -66,12 +66,10 @@ jobs:
           pushd libs/portable
           cargo --version || true
           rustc --version || true
-          python generate.py -f ../../rustdesk -o . -e ../../rustdesk/DMFDesk.exe > pack.log 2>&1 || true
-          echo "---- last 6 lines of pack.log ----"
-          tail -6 pack.log || true
-          echo "---- cargo error lines ----"
-          grep -nE "error(\[|:)|^error|-->|Caused by|note: |cannot find|failed to" pack.log | head -40 || true
-          echo "---- end ----"
+          python generate.py -f ../../rustdesk -o . -e ../../rustdesk/DMFDesk.exe --package data.bin
+          printf 'timestamp = %s000\n' "$(date +%s)" > app_metadata.toml
+          echo "---- cargo build ----"
+          cargo build --locked --release 2>&1 | tail -30
           test -f target/release/rustdesk-portable-packer.exe
           popd
           mkdir -p out
