@@ -55,7 +55,15 @@ jobs:
           python -m pip install --quiet brotli
           sed -i '/dpiAware/d' res/manifest.xml
           pushd libs/portable
-          python generate.py -f ../../rustdesk -o . -e ../../rustdesk/DMFDesk.exe
+          cargo --version || true
+          rustc --version || true
+          if ! python generate.py -f ../../rustdesk -o . -e ../../rustdesk/DMFDesk.exe > pack.log 2>&1; then
+            echo "==== generate.py failed, error lines follow ===="
+            grep -nE "error(\[|:)|^error|-->|cannot find|not found" pack.log | head -60 || true
+            echo "==== tail of pack.log ===="
+            tail -40 pack.log || true
+            exit 1
+          fi
           popd
           mkdir -p out
           cp libs/portable/target/release/rustdesk-portable-packer.exe "out/$ASSET_NAME"
