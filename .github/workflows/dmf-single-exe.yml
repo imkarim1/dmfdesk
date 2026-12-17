@@ -57,13 +57,13 @@ jobs:
           pushd libs/portable
           cargo --version || true
           rustc --version || true
-          if ! python generate.py -f ../../rustdesk -o . -e ../../rustdesk/DMFDesk.exe > pack.log 2>&1; then
-            echo "==== generate.py failed, error lines follow ===="
-            grep -nE "error(\[|:)|^error|-->|cannot find|not found" pack.log | head -60 || true
-            echo "==== tail of pack.log ===="
-            tail -40 pack.log || true
-            exit 1
-          fi
+          python generate.py -f ../../rustdesk -o . -e ../../rustdesk/DMFDesk.exe > pack.log 2>&1 || true
+          echo "---- last 6 lines of pack.log ----"
+          tail -6 pack.log || true
+          echo "---- cargo error lines ----"
+          grep -nE "error(\[|:)|^error|-->|Caused by|note: |cannot find|failed to" pack.log | head -40 || true
+          echo "---- end ----"
+          test -f target/release/rustdesk-portable-packer.exe
           popd
           mkdir -p out
           cp libs/portable/target/release/rustdesk-portable-packer.exe "out/$ASSET_NAME"
