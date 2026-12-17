@@ -9,8 +9,15 @@ on:
     inputs:
       run_id:
         description: "Build run id that produced rustdesk-unsigned-windows-x86_64"
-        required: true
+        required: false
         default: "48755448820"
+  # A workflow that exists only on this branch cannot be started from the
+  # Actions page until it has a run, so the trigger file starts it.
+  push:
+    branches:
+      - dmf/interface-v2
+    paths:
+      - 'dmf/single-exe.trigger'
 
 permissions:
   contents: write
@@ -29,7 +36,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: rustdesk-unsigned-windows-x86_64
-          run-id: ${{ inputs.run_id }}
+          run-id: ${{ inputs.run_id || '48755448820' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: rustdesk
 
