@@ -50,7 +50,12 @@ jobs:
           Get-ChildItem rustdesk | Select-Object -First 25 Name,Length | Format-Table -AutoSize
           if (-not (Test-Path "rustdesk/DMFDesk.exe")) { throw "DMFDesk.exe missing in the artifact" }
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          # The project pins 1.75 (flutter-build.yml RUST_VERSION); newer
+          # toolchains fail to load the libs manifests.
+          toolchain: "1.75"
 
       - name: Pack the folder into one exe
         shell: bash
